@@ -33,9 +33,17 @@ def smooth_normals(points: np.ndarray, tris: np.ndarray) -> np.ndarray:
     """Area-weighted per-point normals."""
     n = np.zeros_like(points)
     fn = np.cross(points[tris[:, 1]] - points[tris[:, 0]], points[tris[:, 2]] - points[tris[:, 0]])
+    weight = np.zeros(len(points))
+    area = np.linalg.norm(fn, axis=1)
     for k in range(3):
         np.add.at(n, tris[:, k], fn)
-    n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+        np.add.at(weight, tris[:, k], area)
+    length = np.linalg.norm(n, axis=1)
+    # rcx2beamng: a face repeated with the opposite winding on the same points (RCX trees) cancels itself out, and a
+    # zero normal renders black. Those points get "up", so both sides are lit alike.
+    cancelled = length <= 1e-3 * weight
+    n[~cancelled] /= length[~cancelled, None]
+    n[cancelled] = (0.0, 0.0, 1.0)
     return n
 
 
@@ -46,8 +54,57 @@ def _pick_uv(md, prefer=("st", "UVMap", "uv", "road")):
     return next((v for k, v in md.uvs.items() if k != "st2"), None)
 
 
-def geometry_from_mesh(gid: str, md, material_name, origin=None) -> DaeGeometry:
-    """One Collada geometry for a MeshData. `material_name(group) -> str` gives each group's material."""
+def back_copies(md, g) -> np.ndarray:
+    """rcx2beamng: mask of the group's triangles belonging to a flat patch that only repeats an earlier one from the
+    other side (same corner positions, UVs and colours, same area, facing the opposite way). Whole patches are
+    compared, because the two copies of a quad may be cut along different diagonals."""
+    streams = [md.uvs[k] for k in sorted(md.uvs)]
+    if getattr(md, "colors", None) is not None:
+        streams.append(md.colors)
+    keys = [[tuple(np.round(np.concatenate([md.points[p]] + [s[c] for s in streams]), 4).tolist())
+             for p, c in zip(g.tri[t], g.tri_corner[t])] for t in range(len(g.tri))]
+    a, b, c = (md.points[g.tri[:, k]] for k in range(3))
+    area = np.cross(b - a, c - a)
+    unit = area / np.maximum(np.linalg.norm(area, axis=1, keepdims=True), 1e-12)
+
+    # patches: triangles sharing an edge (run through in opposite directions) and facing the same way
+    root = list(range(len(g.tri)))
+
+    def find(t):
+        while root[t] != t:
+            root[t] = root[root[t]]
+            t = root[t]
+        return t
+
+    edges = {}
+    for t, k in enumerate(keys):
+        for i in range(3):
+            for other in edges.get((k[(i + 1) % 3], k[i]), ()):
+                if np.dot(unit[t], unit[other]) > 0.999:
+                    root[find(t)] = find(other)
+            edges.setdefault((k[i], k[(i + 1) % 3]), []).append(t)
+    patches = {}
+    for t in range(len(g.tri)):
+        patches.setdefault(find(t), []).append(t)
+
+    waiting = {}                             # corner set -> area vectors of the patches that have no back copy yet
+    drop = np.zeros(len(g.tri), bool)
+    for tris in sorted(patches.values(), key=min):
+        normal = area[tris].sum(axis=0)
+        seen = waiting.setdefault(frozenset(k for t in tris for k in keys[t]), [])
+        front = next((i for i, o in enumerate(seen)
+                      if np.dot(normal, o) < 0 and np.linalg.norm(normal + o) <= 1e-3 * np.linalg.norm(o)), None)
+        if front is None:
+            seen.append(normal)
+        else:
+            del seen[front]
+            drop[tris] = True
+    return drop
+
+
+def geometry_from_mesh(gid: str, md, material_name, origin=None, one_copy=None) -> DaeGeometry:
+    """One Collada geometry for a MeshData. `material_name(group) -> str` gives each group's material.
+    `one_copy(material) -> bool` names the materials drawn from both sides: their back copies are left out."""
     pts = md.points - (origin if origin is not None else 0.0)
     uv = _pick_uv(md)
     all_tris = np.concatenate([g.tri for g in md.groups]) if md.groups else np.zeros((0, 3), np.int64)
@@ -59,11 +116,15 @@ def geometry_from_mesh(gid: str, md, material_name, origin=None) -> DaeGeometry:
     colors = getattr(md, "colors", None)
     geo = DaeGeometry(id=gid, positions=pts, normals=normals, uvs=uv, uvs2=uv2, colors=colors)
     for g in md.groups:
-        geo.groups.append(DaeGroup(material=material_name(g), tri_pos=g.tri,
-                                   tri_nrm=g.tri_corner if per_corner else g.tri,
-                                   tri_uv=g.tri_corner if uv is not None else None,
-                                   tri_uv2=g.tri_corner if uv2 is not None else None,
-                                   tri_col=g.tri_corner if colors is not None else None))
+        name = material_name(g)
+        # normals were worked out above from both copies, so what is left is lit as before
+        keep = ~back_copies(md, g) if one_copy and one_copy(name) else slice(None)
+        tri, corner = g.tri[keep], g.tri_corner[keep]
+        geo.groups.append(DaeGroup(material=name, tri_pos=tri,
+                                   tri_nrm=corner if per_corner else tri,
+                                   tri_uv=corner if uv is not None else None,
+                                   tri_uv2=corner if uv2 is not None else None,
+                                   tri_col=corner if colors is not None else None))
     return geo
 
 
@@ -95,7 +156,7 @@ def merge_meshes(meshes, name="merged"):
 
 
 def write_shape(path, visual=(), collision=(), material_name=lambda g: g.material, origin=None,
-                lod_px: int = LOD_PX) -> set:
+                lod_px: int = LOD_PX, one_copy=None) -> set:
     """Write a .dae; returns the set of material names it uses."""
     w = ColladaWriter()
     base = w.add_root(DaeNode("base00"))
@@ -107,7 +168,7 @@ def write_shape(path, visual=(), collision=(), material_name=lambda g: g.materia
         while nm in names:
             nm = node_name(f"{nm}_{chr(97 + i % 26)}")
         names.add(nm)
-        geo = w.add_geometry(geometry_from_mesh(f"vis{i}_{nm}", md, material_name, origin))
+        geo = w.add_geometry(geometry_from_mesh(f"vis{i}_{nm}", md, material_name, origin, one_copy))
         used |= {g.material for g in geo.groups}
         start.add(DaeNode(f"{nm}_a{lod_px}", geometry=geo.id))
     if collision:

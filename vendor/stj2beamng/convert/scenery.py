@@ -607,7 +607,9 @@ class Scenery:
             trunk = _cylinder(float(proto.get("collision_radius") or 0.3), min(h, 8.0), _safe(pid))
             trunk.groups[0].material = mds[0].groups[0].material
             col = [trunk]
-        shapes.write_shape(dae, visual=() if proxy else mds, collision=col)
+        # rcx2beamng: RCX stores a card once for each side; a double-sided material needs only one (collision keeps both)
+        shapes.write_shape(dae, visual=() if proxy else mds, collision=col,
+                           one_copy=lambda name: bool(ctx.mats.defs.get(name, {}).get("doubleSided")))
         ctx.report.count("scenery_triangles", sum(md.triangle_count for md in mds))
         return ctx.level.vpath(rel)
 

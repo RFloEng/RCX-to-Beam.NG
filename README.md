@@ -211,6 +211,11 @@ your game  ──▶  vendor/rcx_tools  ──▶  STJ + OpenUSD  ──▶  ven
 * `convert/roads.py`: a mesh with the primvar `rcx_tint` gets vertex colours, stored sRGB encoded as BeamNG reads them.
 * `convert/terrain.py`, `source/terrain_grid.py`: when the terrain is only a flat safety floor, heights that would be
   overwritten are no longer worked out. That took most of the build time.
+* `beamng/shapes.py`: where the two sides of a face share their points (the RCX trees) the normals cancelled out and the
+  shape rendered black. Those points now get an upward normal.
+* `beamng/shapes.py`, `convert/scenery.py`: where an object stores a face once for each side and BeamNG already draws
+  the material from both, only one copy is drawn. Faces whose back has its own texture mapping keep both, and so does
+  the collision.
 
 </details>
 
