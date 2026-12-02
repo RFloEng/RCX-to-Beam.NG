@@ -1,0 +1,4 @@
+numpy
+pillow
+usd-core
+scipy

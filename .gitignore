@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# made on the user's machine from their own BeamNG install: names BeamNG content and holds a local path
+_cache/
+
+# game data: converted mods, extracted tracks, test output and screenshots made from the game's pictures
+*.zip
+*.iso
+*.img
+*.ccd
+*.sub
+*.rcx
+*.RCX
+*.stj.json
+*.usda
+*.usdc
+*.usdz
+*.dae
+*.dds
+*.png
+*.blend
+*.blend1
+test2001/
+out/
+
+# clean copy made for checking what would be published
+release/
