@@ -1105,7 +1105,10 @@ def build_meshes(ctx: Ctx):
         rel = f"art/shapes/stj/{shapes.node_name(m['id'])}.dae"
         dae = ctx.level.track(ctx.level.path(rel))
         if visual:
-            shapes.write_shape(dae, visual=mds)
+            # rcx2beamng: a drawn-only mesh with a face stored once per side (banners) flickers where BeamNG already
+            # draws both sides: keep one. A mesh that also collides keeps both, BeamNG collision is one-sided.
+            one_copy = None if collision else (lambda name: bool(ctx.mats.defs.get(name, {}).get("doubleSided")))
+            shapes.write_shape(dae, visual=mds, one_copy=one_copy, one_sided=ctx.mats.one_sided)
             ctype = "Visible Mesh Final" if collision else "None"
         elif ctx.opts.visible_collision:
             _ensure_uvs(ctx, m['id'], mds)

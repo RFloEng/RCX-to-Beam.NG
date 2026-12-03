@@ -1,7 +1,7 @@
 """Command line.
 
-  python -m rcx2beamng --game <folder or .iso> --list
-  python -m rcx2beamng --game <folder or .iso> --stages 75,61 --version both
+  python -m rcx2beamng --game <folder or disc image> --list
+  python -m rcx2beamng --game <folder or disc image> --stages 75,61 --version both
   python -m rcx2beamng                       (no arguments: opens the window)
 """
 import argparse
@@ -26,8 +26,8 @@ def parse_stages(text, stages):
 
 
 def build_parser():
-    ap = argparse.ArgumentParser(prog='rcx2beamng', description='Rally Championship (1999) stages to BeamNG.drive.')
-    ap.add_argument('--game', help='folder with FILES and RAL.EXE, or a disc image (.iso) of the 1999 game')
+    ap = argparse.ArgumentParser(prog='rcx2beamng', description='Rally Championship (1999 and Xtreme 2001) stages to BeamNG.drive.')
+    ap.add_argument('--game', help='folder with FILES and RAL.EXE (1999), or a disc image of the 1999 game or of Xtreme (2001)')
     ap.add_argument('--list', action='store_true', help='list the stages')
     ap.add_argument('--stages', help="'all', or stage numbers / names separated by commas")
     ap.add_argument('--arcade', action='store_true', help='also offer the small arcade layouts (levels 01-16)')

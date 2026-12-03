@@ -609,7 +609,8 @@ class Scenery:
             col = [trunk]
         # rcx2beamng: RCX stores a card once for each side; a double-sided material needs only one (collision keeps both)
         shapes.write_shape(dae, visual=() if proxy else mds, collision=col,
-                           one_copy=lambda name: bool(ctx.mats.defs.get(name, {}).get("doubleSided")))
+                           one_copy=lambda name: bool(ctx.mats.defs.get(name, {}).get("doubleSided")),
+                           one_sided=ctx.mats.one_sided)
         ctx.report.count("scenery_triangles", sum(md.triangle_count for md in mds))
         return ctx.level.vpath(rel)
 

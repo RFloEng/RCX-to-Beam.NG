@@ -69,7 +69,7 @@ class App:
             for text, cmd in buttons:
                 ttk.Button(box, text=text, command=cmd).pack(side='left', padx=2)
 
-        row(0, 'Rally Championship (1999)', self.game_path,
+        row(0, 'Game (1999 or Xtreme)', self.game_path,
             [('ISO...', self.pick_iso), ('Folder...', self.pick_folder), ('Load stages', self.load_game)])
         row(1, 'BeamNG.drive', self.beamng, [('Browse...', lambda: self._pick_dir(self.beamng))])
         row(2, 'Put the mods in', self.mods, [('Browse...', lambda: self._pick_dir(self.mods))])
@@ -275,6 +275,8 @@ class App:
             problem = 'Tick "As in the game", "Enhanced version", or both.'
         elif not self.mods.get().strip():
             problem = 'Choose the folder for the mods.'
+        elif True in versions and self.game.year == 2001:
+            problem = 'Xtreme (2001) stages can only be made as in the game for now: untick Enhanced version.'
         elif True in versions:
             s = self.settings(True)
             if not s.enhanced:

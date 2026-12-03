@@ -25,9 +25,9 @@ your `mods` folder. No Blender, and no intermediate files to handle.
 It covers the **36 stages** of the six rallies (Manx, Scotland, Wales, Ulster, Kielder and Borders) and, if you ask,
 the small arcade layouts.
 
-> **Which game?** *Rally Championship* by Magnetic Fields, 1999 (the Mobil 1 British game, `RAL.EXE`).
-> The 2001 *Rally Championship Xtreme* disc stores its tracks in a different format that this program does not
-> convert yet; it recognises that disc and says so.
+> **Which game?** *Rally Championship* by Magnetic Fields, 1999 (the Mobil 1 British game, `RAL.EXE`): everything
+> below is about it. There is also early, more limited support for the 2001
+> [*Rally Championship Xtreme*](#rally-championship-xtreme-2001) disc.
 
 **This is an early release.** See [Status](#status) for what has and has not been tried.
 
@@ -48,6 +48,32 @@ You choose how it looks. Both kinds can be installed side by side.
 | Trees | the game's models | optionally BeamNG trees in the same places |
 | Plants | the game's | optionally extra grass, shrubs and trees |
 | Painted shadows | kept (can be removed) | removed: BeamNG casts the shadows |
+
+## Rally Championship Xtreme (2001)
+
+**Early: only one stage (Wales 1) has been driven.** Point the program at a disc image of Xtreme; it reads the files it needs from
+the disc's cabinets (an installed folder is not supported). It offers **21 stages**, *as in the game* only.
+
+You get the track with its textures, collision with the game's surface
+types, the placed objects and the start. The game's tunnel walls and roofs face inward only, so they get an outer
+face for BeamNG to cast their shadow with; no shadow is painted onto anything.
+
+You do **not** get:
+
+* a timed rally or co-driver: the pace notes are not decoded
+* the enhanced version
+* solid objects: bushes, posts, flags, cones and hay bales only slow the car in the game, and no collision shape for
+  them was found
+* the game's lighting, sky, sounds or grip values
+
+Three tracks are not offered, because their checkpoints do not read as expected: Scotland 4, USA 4 and Wales 2
+(`scottish4`, `usa4`, `welsh2`).
+
+Some things are **assumptions**, not data from the files: the axes and the scale (1 unit = 1 m), the line used as the
+route, which checkpoint is the start and the finish, the class given to each surface and object type, and see-through
+textures being cut-outs. The surface the game calls `Rough` is treated as unclassified.
+
+Mods are named like `rcx2001_welsh1_mountain_decent`.
 
 ## Install
 
@@ -197,6 +223,9 @@ your game  ──▶  vendor/rcx_tools  ──▶  STJ + OpenUSD  ──▶  ven
   The types it gives to see-through panels are inferred, not data the game states.
 * **`vendor/stj2beamng/`** is a copy of stj2beamng, by the same author, which writes the BeamNG level.
 
+For Xtreme, **`vendor/rcx2001_tools/`** takes the place of `vendor/rcx_tools/`: it reads the disc's `.rcx` track packs
+into the same kind of STJ.
+
 `rcx2beamng/` is the program itself: the window, the command line and the enhancements.
 
 <details>
@@ -215,7 +244,9 @@ your game  ──▶  vendor/rcx_tools  ──▶  STJ + OpenUSD  ──▶  ven
   shape rendered black. Those points now get an upward normal.
 * `beamng/shapes.py`, `convert/scenery.py`: where an object stores a face once for each side and BeamNG already draws
   the material from both, only one copy is drawn. Faces whose back has its own texture mapping keep both, and so does
-  the collision.
+  the collision. Where the two sides differ (a banner readable from both), both are kept and drawn from the front only
+  (`beamng/materials.py`). The same is done for drawn-only track meshes (`convert/roads.py`).
+* `source/usd_mesh.py`: a template under a `class` prim (the 2001 object models) can be read when asked for by path.
 
 </details>
 
@@ -228,6 +259,7 @@ your game  ──▶  vendor/rcx_tools  ──▶  STJ + OpenUSD  ──▶  ven
 | The program, `rcx2beamng/` | MIT |
 | `vendor/rcx_tools/` | MIT, see [`vendor/licenses/LICENSE-RCX-tools`](vendor/licenses/LICENSE-RCX-tools) |
 | `vendor/stj2beamng/` (the copy included here) | MIT |
+| `vendor/rcx2001_tools/` (by the same author) | MIT |
 | `vendor/stj2beamng/vendor/stj_core.py` (STJ reference library) | Apache-2.0, see [`LICENSE-STJ`](vendor/stj2beamng/vendor/LICENSE-STJ) |
 
 ## Legal

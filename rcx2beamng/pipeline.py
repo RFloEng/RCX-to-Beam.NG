@@ -3,7 +3,7 @@ import json
 import shutil
 import tempfile
 import zipfile
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -89,6 +89,8 @@ def variant(settings):
 def level_name(stage, settings) -> str:
     import re
     base = re.sub(r'[^a-z0-9]+', '_', stage['name'].lower()).strip('_')
+    if 'track' in stage:                 # the 2001 game: named after its track file
+        return 'rcx2001_%s_%s%s' % (stage['track'], base, variant(settings)[0])
     return 'rcx_%02d_%s%s' % (stage['number'], base, variant(settings)[0])
 
 
@@ -99,9 +101,23 @@ def convert_stage(game: Game, stage: dict, settings: Settings, out_dir, say=lamb
     from stj2beamng.convert.pipeline import convert
     from stj2beamng.options import ExportOptions
 
-    name = level_name(stage, settings)
-    title = 'RCX %s - %s%s' % (stage['rally'], stage['name'], variant(settings)[1])
     notes = []
+    xtreme = game.year == 2001
+    if xtreme:
+        if settings.enhanced:
+            raise GameError('The enhanced version is not available for Xtreme (2001) stages yet: convert them as in the '
+                            'game.')
+        if settings.remove_shadows:              # nothing in this game's files is known to be a painted shadow
+            settings = replace(settings, remove_shadows=False)
+            notes.append('no painted shadows are marked in this game\'s files: nothing removed')
+        notes += ['no timed rally or co-driver: the pace notes are not decoded',
+                  'the start comes from the game; which checkpoint is start and finish, the axes, the scale and the '
+                  'surface and object types are the reader\'s assumptions',
+                  'bushes, posts, flags, cones and hay bales are not solid (the game only slows the car for them)',
+                  'tunnel walls and roofs got an outer face so that BeamNG casts their shadow',
+                  'not compared with the running game']
+    name = level_name(stage, settings)
+    title = '%s %s - %s%s' % ('RCX 2001' if xtreme else 'RCX', stage['rally'], stage['name'], variant(settings)[1])
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     _check_replaceable(out_dir / (name + '.zip'))          # before the slow work
@@ -149,8 +165,9 @@ def convert_stage(game: Game, stage: dict, settings: Settings, out_dir, say=lamb
         if colours:
             ground.tint(level, colours, settings.beamng_path, say)
 
-        level.info['description'] = ('%s stage "%s" from Rally Championship (Magnetic Fields, 1999), converted from '
-                                     'the user\'s own copy of the game. For personal use.' % (stage['rally'], stage['name']))
+        source = 'Rally Championship Xtreme (2001)' if xtreme else 'Rally Championship (Magnetic Fields, 1999)'
+        level.info['description'] = ('%s stage "%s" from %s, converted from the user\'s own copy of the game. '
+                                     'For personal use.' % (stage['rally'], stage['name'], source))
         level.info['title'] = title
         level.info['authors'] = 'Converted with rcx2beamng'
         level.write_json('info.json', level.info)

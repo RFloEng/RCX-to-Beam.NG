@@ -13,6 +13,7 @@ definitions use mapTo = NAME.
 from __future__ import annotations
 
 import re
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -54,15 +55,45 @@ def _pick_uv(md, prefer=("st", "UVMap", "uv", "road")):
     return next((v for k, v in md.uvs.items() if k != "st2"), None)
 
 
-def back_copies(md, g) -> np.ndarray:
+def _welded(points: np.ndarray, tol: float = 0.001) -> list:
+    """One number per point, the same for points within `tol` of each other (float coordinates far from the origin
+    differ in their last digits)."""
+    cells, ids, kept = {}, [], []
+    for p in points:
+        c = tuple(np.floor(p / tol).astype(np.int64).tolist())
+        near = (i for dx in (-1, 0, 1) for dy in (-1, 0, 1) for dz in (-1, 0, 1)
+                for i in cells.get((c[0] + dx, c[1] + dy, c[2] + dz), ()))
+        found = next((i for i in near if np.abs(kept[i] - p).max() <= tol), None)
+        if found is None:
+            found = len(kept)
+            kept.append(p)
+            cells.setdefault(c, []).append(found)
+        ids.append(found)
+    return ids
+
+
+def two_faced(md, g, keep: np.ndarray) -> np.ndarray:
+    """rcx2beamng: mask of the kept triangles that still share their place with one facing the other way: the two sides
+    are mapped differently, so each must be drawn from its own side only."""
+    index = np.flatnonzero(keep)
+    out = np.zeros(len(g.tri), bool)
+    for order in (index, index[::-1]):       # one pass finds the later of each pair, the other the earlier
+        part = SimpleNamespace(tri=g.tri[order], tri_corner=g.tri_corner[order])
+        out[order[back_copies(md, part, looks=False)]] = True
+    return out
+
+
+def back_copies(md, g, looks: bool = True) -> np.ndarray:
     """rcx2beamng: mask of the group's triangles belonging to a flat patch that only repeats an earlier one from the
     other side (same corner positions, UVs and colours, same area, facing the opposite way). Whole patches are
-    compared, because the two copies of a quad may be cut along different diagonals."""
-    streams = [md.uvs[k] for k in sorted(md.uvs)]
-    if getattr(md, "colors", None) is not None:
+    compared, because the two copies of a quad may be cut along different diagonals. `looks=False` compares places
+    only."""
+    streams = [md.uvs[k] for k in sorted(md.uvs)] if looks else []
+    if looks and getattr(md, "colors", None) is not None:
         streams.append(md.colors)
-    keys = [[tuple(np.round(np.concatenate([md.points[p]] + [s[c] for s in streams]), 4).tolist())
-             for p, c in zip(g.tri[t], g.tri_corner[t])] for t in range(len(g.tri))]
+    point = _welded(md.points[g.tri.reshape(-1)])
+    keys = [[(point[3 * t + i],) + tuple(v for s in streams for v in np.round(s[g.tri_corner[t, i]], 3).tolist())
+             for i in range(3)] for t in range(len(g.tri))]
     a, b, c = (md.points[g.tri[:, k]] for k in range(3))
     area = np.cross(b - a, c - a)
     unit = area / np.maximum(np.linalg.norm(area, axis=1, keepdims=True), 1e-12)
@@ -99,12 +130,32 @@ def back_copies(md, g) -> np.ndarray:
         else:
             del seen[front]
             drop[tris] = True
+
+    # a patch can have more triangles than its back (a neighbour that is mapped differently): pair single triangles too
+    paired = set()
+    for tris in patches.values():
+        if drop[tris].any():
+            paired |= {t for t in tris}
+            wanted = frozenset(k for t in tris for k in keys[t])
+            paired |= {t for t in range(len(g.tri)) if set(keys[t]) <= wanted}
+    single = {}
+    for t in range(len(g.tri)):
+        if t in paired:
+            continue
+        seen = single.setdefault(frozenset(keys[t]), [])
+        front = next((i for i, o in enumerate(seen) if np.dot(area[t], area[o]) < 0), None)
+        if front is None:
+            seen.append(t)
+        else:
+            del seen[front]
+            drop[t] = True
     return drop
 
 
-def geometry_from_mesh(gid: str, md, material_name, origin=None, one_copy=None) -> DaeGeometry:
+def geometry_from_mesh(gid: str, md, material_name, origin=None, one_copy=None, one_sided=None) -> DaeGeometry:
     """One Collada geometry for a MeshData. `material_name(group) -> str` gives each group's material.
-    `one_copy(material) -> bool` names the materials drawn from both sides: their back copies are left out."""
+    `one_copy(material) -> bool` names the materials drawn from both sides: their back copies are left out.
+    `one_sided(material) -> name` gives the one-sided twin used where both sides stay because they differ."""
     pts = md.points - (origin if origin is not None else 0.0)
     uv = _pick_uv(md)
     all_tris = np.concatenate([g.tri for g in md.groups]) if md.groups else np.zeros((0, 3), np.int64)
@@ -118,13 +169,23 @@ def geometry_from_mesh(gid: str, md, material_name, origin=None, one_copy=None) 
     for g in md.groups:
         name = material_name(g)
         # normals were worked out above from both copies, so what is left is lit as before
-        keep = ~back_copies(md, g) if one_copy and one_copy(name) else slice(None)
-        tri, corner = g.tri[keep], g.tri_corner[keep]
-        geo.groups.append(DaeGroup(material=name, tri_pos=tri,
-                                   tri_nrm=corner if per_corner else tri,
-                                   tri_uv=corner if uv is not None else None,
-                                   tri_uv2=corner if uv2 is not None else None,
-                                   tri_col=corner if colors is not None else None))
+        parts = [(name, slice(None))]
+        if one_copy and one_copy(name):
+            keep = ~back_copies(md, g)
+            parts = [(name, keep)]
+            if one_sided:
+                twice = two_faced(md, g, keep)
+                if twice.any():
+                    parts = [(name, keep & ~twice), (one_sided(name), twice)]
+        for material, mask in parts:
+            tri, corner = g.tri[mask], g.tri_corner[mask]
+            if not len(tri):
+                continue
+            geo.groups.append(DaeGroup(material=material, tri_pos=tri,
+                                       tri_nrm=corner if per_corner else tri,
+                                       tri_uv=corner if uv is not None else None,
+                                       tri_uv2=corner if uv2 is not None else None,
+                                       tri_col=corner if colors is not None else None))
     return geo
 
 
@@ -156,7 +217,7 @@ def merge_meshes(meshes, name="merged"):
 
 
 def write_shape(path, visual=(), collision=(), material_name=lambda g: g.material, origin=None,
-                lod_px: int = LOD_PX, one_copy=None) -> set:
+                lod_px: int = LOD_PX, one_copy=None, one_sided=None) -> set:
     """Write a .dae; returns the set of material names it uses."""
     w = ColladaWriter()
     base = w.add_root(DaeNode("base00"))
@@ -168,7 +229,7 @@ def write_shape(path, visual=(), collision=(), material_name=lambda g: g.materia
         while nm in names:
             nm = node_name(f"{nm}_{chr(97 + i % 26)}")
         names.add(nm)
-        geo = w.add_geometry(geometry_from_mesh(f"vis{i}_{nm}", md, material_name, origin, one_copy))
+        geo = w.add_geometry(geometry_from_mesh(f"vis{i}_{nm}", md, material_name, origin, one_copy, one_sided))
         used |= {g.material for g in geo.groups}
         start.add(DaeNode(f"{nm}_a{lod_px}", geometry=geo.id))
     if collision:

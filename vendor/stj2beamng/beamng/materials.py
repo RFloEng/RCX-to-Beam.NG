@@ -279,6 +279,15 @@ class MaterialLibrary:
         self.defs[name] = m
         return m
 
+    def one_sided(self, name: str) -> str:
+        """rcx2beamng: the name of a copy of `name` drawn from the front only (made once)."""
+        twin = f"{name}_front"
+        if twin not in self.defs:
+            d = {k: v for k, v in self.defs[name].items() if k != "doubleSided"}
+            d.update(name=twin, mapTo=twin, persistentId=self.pid(twin))
+            self.defs[twin] = d
+        return twin
+
     def add_raw(self, name: str, definition: dict):
         """A Material copied verbatim (e.g. a vanilla definition read from the user's install)."""
         self.defs.setdefault(name, definition)

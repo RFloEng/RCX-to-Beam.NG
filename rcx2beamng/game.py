@@ -1,4 +1,5 @@
-"""The user's copy of the game: an installed / copied folder, or a disc image of the 1999 game."""
+"""The user's copy of the game: an installed / copied folder or a disc image of the 1999 game, or a disc image of
+the 2001 one (game2001.py)."""
 import os
 import struct
 import sys
@@ -27,7 +28,8 @@ def _is_game_folder(p: Path) -> bool:
     return (p / 'FILES' / 'LEVELS').is_dir() and (p / 'FILES' / 'A' / 'TEXTINFO').is_file()
 
 
-def _extract_iso(path: Path, say) -> Path:
+def _extract_iso(path: Path, say):
+    """The cache folder with the 1999 game's files, or the 2001 game when that is the disc."""
     try:
         iso = Iso(str(path))
     except (DiscError, OSError) as e:
@@ -36,10 +38,9 @@ def _extract_iso(path: Path, say) -> Path:
         names = list(iso.files)
         marker = next((n for n in names if n.endswith('FILES/A/TEXTINFO')), None)
         if marker is None:
-            if 'DATA2.CAB' in iso.files:
-                raise GameError('This is the 2001 "Rally Championship Xtreme" disc (InstallShield cabinets with .RCX '
-                                'levels). Its level format is not supported yet. This version converts the 1999 '
-                                'Rally Championship (Mobil 1): point to its disc image or installed folder.')
+            from . import game2001
+            if game2001.is_2001_disc(iso):
+                return game2001.extract(iso, path, say)
             raise GameError('No FILES/A/TEXTINFO on this disc image: it is not the 1999 Rally Championship.')
         prefix = marker[:-len('FILES/A/TEXTINFO')]
         st = path.stat()
@@ -64,18 +65,23 @@ def _extract_iso(path: Path, say) -> Path:
         iso.close()
 
 
-def open_game(path, say=lambda m: None) -> 'Game':
+def open_game(path, say=lambda m: None):
+    """A Game (1999) or a game2001.Game2001."""
     p = Path(path)
     if p.is_file() and p.suffix.lower() in ('.iso', '.bin', '.img'):
-        return Game(_extract_iso(p, say))
+        found = _extract_iso(p, say)
+        return Game(found) if isinstance(found, Path) else found
     if p.is_dir():
         for cand in (p, p.parent, p.parent.parent):
             if _is_game_folder(cand):
                 return Game(cand)
-    raise GameError('Not found: choose the folder that holds FILES (and RAL.EXE), or a disc image of the 1999 game.')
+    raise GameError('Not found: choose the folder that holds FILES (and RAL.EXE) of the 1999 game, or a disc image '
+                    'of the 1999 game or of Rally Championship Xtreme (2001).')
 
 
 class Game:
+    year = 1999
+
     def __init__(self, root: Path):
         if not _is_game_folder(root):
             raise GameError('%s has no FILES\\LEVELS and FILES\\A\\TEXTINFO' % root)

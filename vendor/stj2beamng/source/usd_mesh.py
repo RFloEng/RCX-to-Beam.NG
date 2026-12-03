@@ -295,7 +295,11 @@ def iter_meshes(stage, root_path: str | None = None):
         return
     # Prototypes of a PointInstancer are only templates: placed by the instancer, not meshes of their own.
     protos = () if root_path else _prototype_roots(stage)
-    for prim in Usd.PrimRange(root, Usd.TraverseInstanceProxies()):
+    predicate = Usd.PrimDefaultPredicate
+    if root_path and root.IsAbstract():
+        # rcx2beamng: a template under a `class` prim (the 2001 object models) is read when asked for by path
+        predicate = Usd.PrimIsActive & Usd.PrimIsDefined & Usd.PrimIsLoaded
+    for prim in Usd.PrimRange(root, Usd.TraverseInstanceProxies(predicate)):
         if not prim.IsA(UsdGeom.Mesh):
             continue
         if protos:
